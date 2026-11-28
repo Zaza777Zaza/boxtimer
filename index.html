@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Box Timer">
+<meta name="theme-color" content="#0f1115">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>Box Timer</title>
+<style>
+  :root{--bg:#0f1115;--card:#1a1d24;--fg:#f4f4f5;--mut:#9ca3af;--acc:#ef4444}
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;background:var(--bg);color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;
+    touch-action:manipulation;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+  body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);transition:background .3s}
+  .view{display:none;min-height:100%;flex-direction:column;padding:20px;gap:12px}
+  .view.active{display:flex}
+  h1{font-size:30px;font-weight:800;margin:6px 0 4px}
+  .row{background:var(--card);border-radius:16px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .lbl{font-size:17px;font-weight:600}
+  .sub{font-size:12px;color:var(--mut);margin-top:2px}
+  .stepper{display:flex;align-items:center;gap:8px}
+  .stepper button{width:46px;height:46px;border-radius:12px;border:0;background:#2a2e38;color:var(--fg);font-size:26px;font-weight:600}
+  .stepper button:active{background:#3f4452}
+  .val{min-width:70px;text-align:center;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+  .tog{min-width:80px;height:40px;border-radius:20px;border:0;font-size:16px;font-weight:700;background:#2a2e38;color:var(--mut)}
+  .tog.on{background:#16a34a;color:#fff}
+  .total{color:var(--mut);text-align:center;font-size:15px;margin-top:4px}
+  .big{border:0;border-radius:18px;padding:20px;font-size:22px;font-weight:800;color:#fff;background:var(--acc)}
+  .big:active{filter:brightness(.85)}
+  .link{border:0;background:none;color:var(--mut);font-size:15px;padding:8px}
+  .hint{font-size:12px;color:var(--mut);text-align:center;line-height:1.4}
+  #run{justify-content:space-between;align-items:center;text-align:center}
+  #phase{font-size:28px;font-weight:800;letter-spacing:3px;text-transform:uppercase;margin-top:16px}
+  #info{font-size:20px;color:rgba(255,255,255,.85);margin-top:6px;font-weight:600}
+  #time{font-size:min(30vw,38vh);font-weight:800;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-2px}
+  .bar{width:100%;height:10px;background:rgba(255,255,255,.2);border-radius:5px;overflow:hidden}
+  .bar>div{height:100%;width:0;background:#fff;transition:width .1s linear}
+  .ctrls{display:flex;gap:10px;width:100%}
+  .ctrls button{flex:1;padding:20px 8px;border-radius:16px;border:0;font-size:19px;font-weight:700;background:rgba(0,0,0,.35);color:#fff}
+  .ctrls button:active{background:rgba(0,0,0,.55)}
+  body.prep{background:#1e40af} body.round{background:#15803d} body.warn{background:#c2410c} body.rest{background:#991b1b}
+  body.paused #time{opacity:.45}
+  .val{border-bottom:2px dashed rgba(255,255,255,.18);cursor:pointer}
+  .dlg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-start;justify-content:center;padding:calc(env(safe-area-inset-top) + 70px) 24px 24px;z-index:10}
+  .dlg.open{display:flex}
+  .dlg .box{background:var(--card);border-radius:20px;padding:20px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:16px}
+  .inrow{display:flex;align-items:center;justify-content:center;gap:8px;font-size:18px;color:var(--mut)}
+  .inrow input{width:90px;font-size:32px;font-weight:700;text-align:center;padding:10px;border-radius:12px;border:2px solid #3f4452;background:#0f1115;color:var(--fg);-webkit-user-select:text;user-select:text}
+  .inrow input:focus{outline:none;border-color:var(--acc)}
+  .dlg .ctrls button{background:#2a2e38}
+  .dlg .ctrls .ok{background:var(--acc)}
+  #ns{position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01;pointer-events:none}
+</style>
+</head>
+<body>
+
+<!-- Einstellungen -->
+<section id="setup" class="view active">
+  <h1>🥊 Box Timer</h1>
+
+  <div class="row"><div><div class="lbl">Runden</div></div>
+    <div class="stepper"><button data-k="rounds" data-d="-1">−</button><div class="val" id="v-rounds"></div><button data-k="rounds" data-d="1">+</button></div></div>
+
+  <div class="row"><div><div class="lbl">Rundendauer</div><div class="sub">± halten = schneller</div></div>
+    <div class="stepper"><button data-k="round" data-d="-1">−</button><div class="val" id="v-round"></div><button data-k="round" data-d="1">+</button></div></div>
+
+  <div class="row"><div><div class="lbl">Pause</div><div class="sub">zwischen den Runden</div></div>
+    <div class="stepper"><button data-k="rest" data-d="-1">−</button><div class="val" id="v-rest"></div><button data-k="rest" data-d="1">+</button></div></div>
+
+  <div class="row"><div><div class="lbl">Vorbereitung</div><div class="sub">Countdown vor Runde 1</div></div>
+    <div class="stepper"><button data-k="prep" data-d="-1">−</button><div class="val" id="v-prep"></div><button data-k="prep" data-d="1">+</button></div></div>
+
+  <div class="row"><div><div class="lbl">Countdown-Klack</div><div class="sub">3-2-1 Klack vor Rundenende</div></div>
+    <button class="tog" id="t-warn"></button></div>
+
+  <div class="row"><div><div class="lbl">Display wach halten</div><div class="sub" id="wakeSub"></div></div>
+    <button class="tog" id="t-wake"></button></div>
+
+  <div class="total" id="total"></div>
+  <p class="hint">Tipp: Auf eine Zahl tippen, um sie direkt einzugeben.</p>
+  <button class="big" id="btnStart">START</button>
+  <button class="link" id="btnTest">🔔 Ton testen</button>
+  <p class="hint">iPhone: Stummschalter aus – Gong läuft über deine Musik.<br>Teilen → „Zum Home-Bildschirm“ für App-Modus.</p>
+</section>
+
+<!-- Timer -->
+<section id="run" class="view">
+  <div><div id="phase"></div><div id="info"></div></div>
+  <div id="time">0:00</div>
+  <div style="width:100%;display:flex;flex-direction:column;gap:16px">
+    <div class="bar"><div id="prog"></div></div>
+    <div class="ctrls">
+      <button id="btnStop">■ Stop</button>
+      <button id="btnPause">❚❚ Pause</button>
+      <button id="btnSkip">⏭ Weiter</button>
+    </div>
+  </div>
+</section>
+
+<div class="dlg" id="dlg"><div class="box">
+  <div class="lbl" id="dlgT"></div>
+  <div class="inrow" id="dlgIn"></div>
+  <div class="ctrls"><button id="dlgCancel">Abbrechen</button><button id="dlgOk" class="ok">OK</button></div>
+</div></div>
+
+<video id="ns" playsinline webkit-playsinline preload="auto" src="data:video/mp4;base64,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C+oAAAAac2dwZAEAAAByb2xsAAAAAgAAAAH//wAAABxzYmdwAAAAAHJvbGwAAAABAAAAUAAAAAEAAABidWR0YQAAAFptZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAAC1pbHN0AAAAJal0b28AAAAdZGF0YQAAAAEAAAAATGF2ZjYwLjE2LjEwMAAAAAhmcmVlAAAEoG1kYXQAAAKvBgX//6vcRem95tlIt5Ys2CDZI+7veDI2NCAtIGNvcmUgMTY0IHIzMTA4IDMxZTE5ZjkgLSBILjI2NC9NUEVHLTQgQVZDIGNvZGVjIC0gQ29weWxlZnQgMjAwMy0yMDIzIC0gaHR0cDovL3d3dy52aWRlb2xhbi5vcmcveDI2NC5odG1sIC0gb3B0aW9uczogY2FiYWM9MSByZWY9MTYgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MzoweDEzMyBtZT11bWggc3VibWU9MTAgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0yNCBjaHJvbWFfbWU9MSB0cmVsbGlzPTIgOHg4ZGN0PTEgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0yIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9OCBiX3B5cmFtaWQ9MiBiX2FkYXB0PTIgYl9iaWFzPTAgZGlyZWN0PTMgd2VpZ2h0Yj0xIG9wZW5fZ29wPTAgd2VpZ2h0cD0yIGtleWludD0yNTAga2V5aW50X21pbj0xIHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9NjAgcmM9Y3JmIG1idHJlZT0xIGNyZj01MS4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4wMACAAAAAG2WIgQADP/7Ad4FLRI/j45uD+xwmvM5FXgtuoQAAAAlBmgktiCv/CAjeAgBMYXZjNjAuMzEuMTAyAAIwQA4AAAAJQZ4QhxBj/0ZBARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAJAZ4YJogr/1JAARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAJAZ4YRogr/1JBARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAJAZ4YZogr/1JBARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAJAZ4YrUgr/1JBARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcAAAAJAZ4YzUgr/1JBARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAkBnhjtSCv/UkABGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwAAAAkBnhkNSCv/UkABGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAc="></video>
+
+<script>
+const $ = id => document.getElementById(id);
+
+/* ---------- Einstellungen ---------- */
+const DEF = {rounds:3, round:180, rest:60, prep:10, warn:true, wake:true};
+const LIM = {rounds:{min:1,max:99,step:1}, round:{min:5,max:3600,step:15},
+             rest:{min:0,max:1800,step:15}, prep:{min:0,max:300,step:5}};
+let cfg;
+try { cfg = {...DEF, ...JSON.parse(localStorage.getItem('boxtimer') || '{}')}; } catch(e) { cfg = {...DEF}; }
+const save = () => { try { localStorage.setItem('boxtimer', JSON.stringify(cfg)); } catch(e){} };
+const fmt = s => { s = Math.max(0, s); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
+
+function render(){
+  $('v-rounds').textContent = cfg.rounds;
+  $('v-round').textContent  = fmt(cfg.round);
+  $('v-rest').textContent   = cfg.rest ? fmt(cfg.rest) : 'aus';
+  $('v-prep').textContent   = cfg.prep ? cfg.prep + 's' : 'aus';
+  for (const k of ['warn','wake']) { const b = $('t-'+k); b.textContent = cfg[k] ? 'An' : 'Aus'; b.classList.toggle('on', cfg[k]); }
+  const tot = cfg.prep + cfg.rounds*cfg.round + (cfg.rounds-1)*cfg.rest;
+  $('total').textContent = 'Gesamtdauer: ' + fmt(tot) + ' min';
+  $('wakeSub').textContent = wlOK ? 'Bildschirm bleibt an, Musik läuft weiter' : 'Video-Trick: pausiert Musik anderer Apps';
+}
+function change(k, d){ const l = LIM[k]; cfg[k] = Math.min(l.max, Math.max(l.min, cfg[k] + d*l.step)); save(); render(); }
+
+document.querySelectorAll('[data-k]').forEach(b => {
+  let t1, t2;
+  const step = () => change(b.dataset.k, +b.dataset.d);
+  const stop = () => { clearTimeout(t1); clearInterval(t2); };
+  b.addEventListener('pointerdown', e => { e.preventDefault(); step(); t1 = setTimeout(() => t2 = setInterval(step, 80), 400); });
+  ['pointerup','pointerleave','pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+});
+/* Direkteingabe per Tipp auf die Zahl */
+const NAMES = {rounds:'Runden', round:'Rundendauer', rest:'Pause', prep:'Vorbereitung'};
+let dlgK = null;
+const inp = (id, v) => `<input id="${id}" type="number" inputmode="numeric" pattern="[0-9]*" min="0" value="${v}">`;
+function openEdit(k){
+  dlgK = k; $('dlgT').textContent = NAMES[k];
+  $('dlgIn').innerHTML = (k === 'rounds' || k === 'prep')
+    ? inp('i1', cfg[k]) + `<span>${k === 'prep' ? 'Sek.' : 'Runden'}</span>`
+    : inp('i1', Math.floor(cfg[k]/60)) + '<span>min</span>' + inp('i2', cfg[k]%60) + '<span>sek</span>';
+  $('dlg').classList.add('open');
+  const i = $('i1'); i.focus(); i.select();
+  $('dlgIn').querySelectorAll('input').forEach(x => x.addEventListener('keydown', e => { if (e.key === 'Enter') saveEdit(); }));
+}
+function closeEdit(){ $('dlg').classList.remove('open'); document.activeElement && document.activeElement.blur(); dlgK = null; }
+function saveEdit(){
+  if (!dlgK) return;
+  const n = id => Math.max(0, parseInt(($(id) || {}).value, 10) || 0);
+  const v = (dlgK === 'rounds' || dlgK === 'prep') ? n('i1') : n('i1')*60 + n('i2');
+  const l = LIM[dlgK]; cfg[dlgK] = Math.min(l.max, Math.max(l.min, v));
+  save(); render(); closeEdit();
+}
+$('dlgOk').onclick = saveEdit;
+$('dlgCancel').onclick = closeEdit;
+$('dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeEdit(); });
+['rounds','round','rest','prep'].forEach(k => $('v-'+k).addEventListener('click', () => openEdit(k)));
+
+$('t-warn').onclick = () => { cfg.warn = !cfg.warn; save(); render(); };
+$('t-wake').onclick = () => { cfg.wake = !cfg.wake; save(); render(); };
+
+/* ---------- Audio (Web Audio, kein Sound-File nötig) ---------- */
+// 'ambient' = Gong mischt sich in laufende Musik (Spotify & Co. laufen weiter)
+try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch(e){}
+let ctx;
+function initAudio(){
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state !== 'running') ctx.resume();
+  const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource();   // iOS-Unlock
+  s.buffer = b; s.connect(ctx.destination); s.start(0);
+}
+function strike(t, vol=0.7){
+  const out = ctx.createGain(); out.gain.value = vol; out.connect(ctx.destination);
+  const base = 760;
+  // [Frequenzverhältnis, Lautstärke, Abklingzeit] – unharmonische Teiltöne = Glocken-Klang
+  [[1,1,2.4],[2.0,.45,1.6],[2.76,.6,1.8],[4.07,.3,1.0],[5.4,.22,.8],[6.8,.12,.5]].forEach(([r,a,d]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = base*r;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(a, t+0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+d);
+    o.connect(g).connect(out); o.start(t); o.stop(t+d+0.05);
+  });
+}
+function bell(n, delay=0){ const t = ctx.currentTime + 0.03 + delay; for (let i=0;i<n;i++) strike(t + i*0.38); }
+function clack(){
+  const t = ctx.currentTime + 0.02;
+  for (const off of [0]) {
+    const len = 0.05, buf = ctx.createBuffer(1, ctx.sampleRate*len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i=0;i<d.length;i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/d.length, 4);
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = buf; f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 3; g.gain.value = 2.5;
+    s.connect(f).connect(g).connect(ctx.destination); s.start(t+off);
+  }
+}
+function beep(freq=880, dur=0.15){
+  const t = ctx.currentTime + 0.02, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'triangle'; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t+0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t+dur+0.05);
+}
+function sound(ev){
+  if (!ctx) return;
+  if (ctx.state !== 'running') ctx.resume();
+  if (ev === 'start')    bell(1);
+  if (ev === 'end')      bell(3);
+  if (ev === 'endstart'){ bell(3); bell(1, 1.6); }
+  if (ev === 'done')    { bell(3); bell(3, 1.7); }
+}
+$('btnTest').onclick = () => { initAudio(); bell(3); };
+
+/* ---------- Display wach halten ---------- */
+let wakeLock = null;
+const ns = $('ns');
+ns.addEventListener('timeupdate', () => { if (ns.currentTime > 5) ns.currentTime = 0.5; }); // kein loop-Attribut (iOS ignoriert sonst)
+let wlOK = false;   // echte Wake-Lock-API verfügbar & erlaubt? (beim Laden geprüft)
+async function probeWake(){
+  if (!('wakeLock' in navigator)) return;
+  try { const l = await navigator.wakeLock.request('screen'); wlOK = true; l.release(); } catch(e){}
+  render();
+}
+function keepAwake(on){
+  if (on && cfg.wake) {
+    if (wlOK) navigator.wakeLock.request('screen').then(l => wakeLock = l).catch(() => {});
+    else ns.play().catch(()=>{});          // synchron im Tap-Handler, sonst blockt iOS
+  } else {
+    if (wakeLock) { wakeLock.release().catch(()=>{}); wakeLock = null; }
+    ns.pause();
+  }
+}
+
+/* ---------- Timer-Logik (zeitstempelbasiert, driftfrei) ---------- */
+let st = null, iv = null;
+const dur = p => (p==='prep' ? cfg.prep : p==='round' ? cfg.round : cfg.rest) * 1000;
+function enter(p, t0){ st.phase = p; st.end = t0 + dur(p); st.warned = false; st.lastBeep = null; }
+function show(v){ document.querySelectorAll('.view').forEach(x => x.classList.toggle('active', x.id === v)); }
+
+function start(){
+  initAudio(); keepAwake(true);
+  st = {round:1, paused:false};
+  const now = Date.now();
+  if (cfg.prep > 0) enter('prep', now); else { enter('round', now); sound('start'); }
+  $('btnPause').textContent = '❚❚ Pause'; $('btnSkip').style.visibility = 'visible';
+  show('run'); clearInterval(iv); iv = setInterval(tick, 100); tick();
+}
+
+function tick(){
+  if (!st || st.paused || st.phase === 'done') return;
+  const now = Date.now();
+  let ev = null;
+  while (now >= st.end) {
+    const t = st.end;
+    if (st.phase === 'prep') { enter('round', t); ev = 'start'; }
+    else if (st.phase === 'round') {
+      if (st.round >= cfg.rounds) { st.phase = 'done'; ev = 'done'; break; }
+      if (cfg.rest > 0) { enter('rest', t); ev = 'end'; }
+      else { st.round++; enter('round', t); ev = 'endstart'; }
+    } else { st.round++; enter('round', t); ev = 'start'; }
+  }
+  if (ev) sound(ev);
+  if (st.phase === 'done') return finish();
+
+  const rem = st.end - now, sec = Math.ceil(rem/1000);
+  const warn = st.phase === 'round' && rem <= 10000;
+  if (st.phase === 'round' && cfg.warn && sec <= 3 && sec >= 1 && st.lastBeep !== sec) { st.lastBeep = sec; clack(); }
+  if ((st.phase === 'prep' || st.phase === 'rest') && sec <= 3 && sec >= 1 && st.lastBeep !== sec) { st.lastBeep = sec; beep(); }
+
+  document.body.className = (warn ? 'warn' : st.phase) + (st.paused ? ' paused' : '');
+  $('time').textContent = fmt(sec);
+  $('phase').textContent = st.phase === 'prep' ? 'Bereit machen' : st.phase === 'round' ? 'Kampf' : 'Pause';
+  $('info').textContent = st.phase === 'rest' ? `Nächste: Runde ${st.round+1} / ${cfg.rounds}` : `Runde ${st.round} / ${cfg.rounds}`;
+  $('prog').style.width = (100 * (1 - rem/dur(st.phase))) + '%';
+}
+
+function finish(){
+  clearInterval(iv);
+  document.body.className = '';
+  $('phase').textContent = 'Fertig 💪';
+  $('info').textContent = `${cfg.rounds} Runden geschafft`;
+  $('time').textContent = '0:00';
+  $('prog').style.width = '100%';
+  $('btnPause').textContent = '↻ Nochmal';
+  $('btnSkip').style.visibility = 'hidden';
+  keepAwake(false);
+}
+
+function togglePause(){
+  if (!st) return;
+  if (st.phase === 'done') return start();
+  if (st.paused) {
+    st.end = Date.now() + st.left; st.paused = false;
+    $('btnPause').textContent = '❚❚ Pause'; initAudio();
+  } else {
+    st.left = st.end - Date.now(); st.paused = true;
+    $('btnPause').textContent = '▶ Weiter';
+    document.body.classList.add('paused');
+  }
+}
+let stopArm = 0, stopT;
+function stopRun(){
+  if (st && st.phase !== 'done' && Date.now() - stopArm > 2500) {   // 2x tippen zum Beenden
+    stopArm = Date.now(); $('btnStop').textContent = 'Sicher?';
+    clearTimeout(stopT); stopT = setTimeout(() => $('btnStop').textContent = '■ Stop', 2500);
+    return;
+  }
+  stopArm = 0; clearTimeout(stopT); $('btnStop').textContent = '■ Stop';
+  clearInterval(iv); st = null; keepAwake(false);
+  document.body.className = ''; show('setup');
+}
+function skip(){ if (st && !st.paused && st.phase !== 'done') { st.end = Date.now(); tick(); } }
+
+$('btnStart').onclick = start;
+$('btnPause').onclick = togglePause;
+$('btnStop').onclick  = stopRun;
+$('btnSkip').onclick  = skip;
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && st && st.phase !== 'done') {
+    if (ctx) ctx.resume(); keepAwake(true); tick();
+  }
+});
+
+render();
+probeWake();
+// Offline-Modus (nur auf HTTPS-Hosting wie GitHub Pages, nicht im Claude-Artifact)
+try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{}); } catch(e){}
+</script>
+</body>
+</html>
