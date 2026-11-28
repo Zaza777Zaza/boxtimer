@@ -82,11 +82,14 @@
   <div class="row"><div><div class="lbl">Display wach halten</div><div class="sub" id="wakeSub"></div></div>
     <button class="tog" id="t-wake"></button></div>
 
+  <div class="row"><div><div class="lbl">Gong auch bei Stumm</div><div class="sub">Musik pausiert kurz für den Gong</div></div>
+    <button class="tog" id="t-loud"></button></div>
+
   <div class="total" id="total"></div>
   <p class="hint">Tipp: Auf eine Zahl tippen, um sie direkt einzugeben.</p>
   <button class="big" id="btnStart">START</button>
   <button class="link" id="btnTest">🔔 Ton testen</button>
-  <p class="hint">iPhone: Stummschalter aus – Gong läuft über deine Musik.<br>Teilen → „Zum Home-Bildschirm“ für App-Modus.</p>
+  <p class="hint">Bluetooth-Kopfhörer verbunden? Gong kommt automatisch darüber.<br>Teilen → „Zum Home-Bildschirm“ für App-Modus.</p>
 </section>
 
 <!-- Timer -->
@@ -115,7 +118,7 @@
 const $ = id => document.getElementById(id);
 
 /* ---------- Einstellungen ---------- */
-const DEF = {rounds:3, round:180, rest:60, prep:10, warn:true, wake:true};
+const DEF = {rounds:3, round:180, rest:60, prep:10, warn:true, wake:true, loud:true};
 const LIM = {rounds:{min:1,max:99,step:1}, round:{min:5,max:3600,step:15},
              rest:{min:0,max:1800,step:15}, prep:{min:0,max:300,step:5}};
 let cfg;
@@ -128,10 +131,10 @@ function render(){
   $('v-round').textContent  = fmt(cfg.round);
   $('v-rest').textContent   = cfg.rest ? fmt(cfg.rest) : 'aus';
   $('v-prep').textContent   = cfg.prep ? cfg.prep + 's' : 'aus';
-  for (const k of ['warn','wake']) { const b = $('t-'+k); b.textContent = cfg[k] ? 'An' : 'Aus'; b.classList.toggle('on', cfg[k]); }
+  for (const k of ['warn','wake','loud']) { const b = $('t-'+k); b.textContent = cfg[k] ? 'An' : 'Aus'; b.classList.toggle('on', cfg[k]); }
   const tot = cfg.prep + cfg.rounds*cfg.round + (cfg.rounds-1)*cfg.rest;
   $('total').textContent = 'Gesamtdauer: ' + fmt(tot) + ' min';
-  $('wakeSub').textContent = wlOK ? 'Bildschirm bleibt an, Musik läuft weiter' : 'Video-Trick: pausiert Musik anderer Apps';
+  $('wakeSub').textContent = wlOK !== false ? 'Bildschirm bleibt an, Musik läuft weiter' : 'Video-Trick: pausiert Musik anderer Apps';
 }
 function change(k, d){ const l = LIM[k]; cfg[k] = Math.min(l.max, Math.max(l.min, cfg[k] + d*l.step)); save(); render(); }
 
@@ -170,16 +173,34 @@ $('dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeEdit()
 
 $('t-warn').onclick = () => { cfg.warn = !cfg.warn; save(); render(); };
 $('t-wake').onclick = () => { cfg.wake = !cfg.wake; save(); render(); };
+$('t-loud').onclick = () => { cfg.loud = !cfg.loud; save(); render(); };
 
 /* ---------- Audio (Web Audio, kein Sound-File nötig) ---------- */
-// 'ambient' = Gong mischt sich in laufende Musik (Spotify & Co. laufen weiter)
-try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch(e){}
-let ctx;
+// Ruhe-Modus 'ambient': Musik (Spotify & Co.) läuft ungestört weiter.
+// Für den Gong kurz 'playback': Medien-Lautstärke, ignoriert Stummschalter,
+// Musik pausiert kurz und läuft danach weiter. Ausgabe folgt automatisch BT-Kopfhörern.
+function setSession(t){ try { if (navigator.audioSession && navigator.audioSession.type !== t) navigator.audioSession.type = t; } catch(e){} }
+setSession('ambient');
+let ctx, loudUntil = 0, quietT = null;
+function loud(ms){                       // Lautfenster öffnen/verlängern
+  if (!ctx) return;
+  if (cfg.loud) setSession('playback');
+  if (ctx.state !== 'running') ctx.resume();
+  if (!cfg.loud) return;
+  loudUntil = Math.max(loudUntil, Date.now() + ms);
+  clearTimeout(quietT);
+  quietT = setTimeout(quiet, loudUntil - Date.now() + 300);
+}
+function quiet(){                        // Audio freigeben -> Musik läuft weiter
+  if (!cfg.loud || !ctx || Date.now() < loudUntil) return;
+  ctx.suspend().catch(()=>{}).then(() => setSession('ambient'));
+}
 function initAudio(){
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   if (ctx.state !== 'running') ctx.resume();
   const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource();   // iOS-Unlock
   s.buffer = b; s.connect(ctx.destination); s.start(0);
+  if (cfg.loud) { clearTimeout(quietT); quietT = setTimeout(quiet, 600); }
 }
 function strike(t, vol=0.7){
   const out = ctx.createGain(); out.gain.value = vol; out.connect(ctx.destination);
@@ -194,8 +215,9 @@ function strike(t, vol=0.7){
     o.connect(g).connect(out); o.start(t); o.stop(t+d+0.05);
   });
 }
-function bell(n, delay=0){ const t = ctx.currentTime + 0.03 + delay; for (let i=0;i<n;i++) strike(t + i*0.38); }
+function bell(n, delay=0){ loud((delay + n*0.38 + 2.6) * 1000); const t = ctx.currentTime + 0.03 + delay; for (let i=0;i<n;i++) strike(t + i*0.38); }
 function clack(){
+  loud(400);
   const t = ctx.currentTime + 0.02;
   for (const off of [0]) {
     const len = 0.05, buf = ctx.createBuffer(1, ctx.sampleRate*len, ctx.sampleRate), d = buf.getChannelData(0);
@@ -206,6 +228,7 @@ function clack(){
   }
 }
 function beep(freq=880, dur=0.15){
+  loud(400);
   const t = ctx.currentTime + 0.02, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'triangle'; o.frequency.value = freq;
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t+0.01);
@@ -214,7 +237,6 @@ function beep(freq=880, dur=0.15){
 }
 function sound(ev){
   if (!ctx) return;
-  if (ctx.state !== 'running') ctx.resume();
   if (ev === 'start')    bell(1);
   if (ev === 'end')      bell(3);
   if (ev === 'endstart'){ bell(3); bell(1, 1.6); }
@@ -226,16 +248,22 @@ $('btnTest').onclick = () => { initAudio(); bell(3); };
 let wakeLock = null;
 const ns = $('ns');
 ns.addEventListener('timeupdate', () => { if (ns.currentTime > 5) ns.currentTime = 0.5; }); // kein loop-Attribut (iOS ignoriert sonst)
-let wlOK = false;   // echte Wake-Lock-API verfügbar & erlaubt? (beim Laden geprüft)
-async function probeWake(){
-  if (!('wakeLock' in navigator)) return;
-  try { const l = await navigator.wakeLock.request('screen'); wlOK = true; l.release(); } catch(e){}
-  render();
+// Wake Lock: iOS erlaubt das nur nach einem Tipp -> beim ersten Antippen der Seite prüfen
+let wlOK = ('wakeLock' in navigator) ? null : false;   // null = noch unbekannt
+function probeWake(){
+  if (wlOK !== null) return;
+  navigator.wakeLock.request('screen')
+    .then(l => { wlOK = true; if (st) wakeLock = l; else l.release(); render(); })
+    .catch(() => { wlOK = false; render(); });
 }
+document.addEventListener('pointerdown', probeWake, {capture:true, once:true});
 function keepAwake(on){
   if (on && cfg.wake) {
-    if (wlOK) navigator.wakeLock.request('screen').then(l => wakeLock = l).catch(() => {});
-    else ns.play().catch(()=>{});          // synchron im Tap-Handler, sonst blockt iOS
+    if (wlOK !== false) {
+      navigator.wakeLock.request('screen')
+        .then(l => { wakeLock = l; if (wlOK === null) { wlOK = true; render(); } })
+        .catch(() => { if (wlOK === null) { wlOK = false; render(); ns.play().catch(()=>{}); } });
+    } else ns.play().catch(()=>{});      // Fallback: synchron im Tap-Handler, sonst blockt iOS
   } else {
     if (wakeLock) { wakeLock.release().catch(()=>{}); wakeLock = null; }
     ns.pause();
@@ -245,7 +273,7 @@ function keepAwake(on){
 /* ---------- Timer-Logik (zeitstempelbasiert, driftfrei) ---------- */
 let st = null, iv = null;
 const dur = p => (p==='prep' ? cfg.prep : p==='round' ? cfg.round : cfg.rest) * 1000;
-function enter(p, t0){ st.phase = p; st.end = t0 + dur(p); st.warned = false; st.lastBeep = null; }
+function enter(p, t0){ st.phase = p; st.end = t0 + dur(p); st.warned = false; st.lastBeep = null; st.armed = false; }
 function show(v){ document.querySelectorAll('.view').forEach(x => x.classList.toggle('active', x.id === v)); }
 
 function start(){
@@ -274,6 +302,9 @@ function tick(){
   if (st.phase === 'done') return finish();
 
   const rem = st.end - now, sec = Math.ceil(rem/1000);
+  // Audio schon vor 3-2-1 bzw. Gong scharf schalten, damit die Musik nicht zwischen den Signalen hin- und herspringt
+  const pre = (st.phase !== 'round' || cfg.warn) ? 3700 : 600;
+  if (!st.armed && rem <= pre) { st.armed = true; loud(rem + 300); }
   const warn = st.phase === 'round' && rem <= 10000;
   if (st.phase === 'round' && cfg.warn && sec <= 3 && sec >= 1 && st.lastBeep !== sec) { st.lastBeep = sec; clack(); }
   if ((st.phase === 'prep' || st.phase === 'rest') && sec <= 3 && sec >= 1 && st.lastBeep !== sec) { st.lastBeep = sec; beep(); }
@@ -329,12 +360,11 @@ $('btnSkip').onclick  = skip;
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && st && st.phase !== 'done') {
-    if (ctx) ctx.resume(); keepAwake(true); tick();
+    if (ctx && (!cfg.loud || Date.now() < loudUntil)) ctx.resume(); keepAwake(true); tick();
   }
 });
 
 render();
-probeWake();
 // Offline-Modus (nur auf HTTPS-Hosting wie GitHub Pages, nicht im Claude-Artifact)
 try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{}); } catch(e){}
 </script>
